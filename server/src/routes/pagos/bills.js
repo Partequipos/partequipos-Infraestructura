@@ -5,13 +5,13 @@ import {
   transformBillToFrontend,
   transformConsumptionToFrontend,
 } from '../../pagos/transforms.js';
-import { canViewAllBills, resolveBillListTiFilter, resolveActorIsTi } from '../../pagos/access.js';
-import { getTiScopeSupport } from '../../pagos/tiScope.js';
+import { canViewAllBills, resolveBillListTiFilter } from '../../pagos/access.js';
 import { fetchConsumptionsByBillIds } from '../../pagos/storage.js';
 import { createPagosBill } from '../../pagos/handlers/createBill.js';
 import { getPagosBillById } from '../../pagos/handlers/getBillById.js';
 import { updatePagosBill } from '../../pagos/handlers/updateBill.js';
 import { deletePagosBill } from '../../pagos/handlers/deleteBill.js';
+import { bulkDeletePagosBills } from '../../pagos/handlers/bulkDeleteBills.js';
 import { approvePagosBill, updatePagosBillStatus } from '../../pagos/handlers/updateBillStatus.js';
 import { assertPagosBillManager } from '../../pagos/handlers/coordinatorAccess.js';
 
@@ -120,50 +120,12 @@ router.delete('/:id', authenticatePagosToken, async (req, res) => {
 
 router.post('/bulk-delete', authenticatePagosToken, async (req, res) => {
   try {
-    const actorId = req.pagosUser.id;
-    const { ids } = req.body;
-    if (!Array.isArray(ids) || ids.length === 0) {
-      return res.status(400).json({ error: 'IDs inválidos' });
-    }
-
-    const idList = ids.map((id) => String(id).trim()).filter(Boolean);
-    const viewAll = await canViewAllBills(req.pagosUser);
-    const actorIsTi = await resolveActorIsTi(req.pagosUser);
-
-    let deletedCount = 0;
-
-    if (viewAll) {
-      const scope = await getTiScopeSupport();
-      let deleteQuery = supabase.from('utility_bills').delete().in('id', idList);
-      if (scope.bills) {
-        deleteQuery = deleteQuery.eq('is_ti', actorIsTi);
-      }
-      const { data: deletedRows, error: deleteError } = await deleteQuery.select('id');
-
-      if (deleteError) {
-        console.error('Error en bulk delete coordinador:', deleteError);
-        return res.status(500).json({ error: 'Error al eliminar facturas' });
-      }
-      deletedCount = deletedRows?.length ?? 0;
-    } else {
-      const { data: rpcRows, error: rpcError } = await supabase.rpc('bulk_delete_utility_bills', {
-        p_actor_id: actorId,
-        p_ids: idList,
-      });
-
-      if (!rpcError && Array.isArray(rpcRows)) {
-        deletedCount = rpcRows.length;
-      }
-    }
-
-    if (deletedCount === 0) {
-      return res.status(403).json({ error: 'No se pudieron eliminar las facturas' });
-    }
-
-    res.json({ message: `${deletedCount} facturas eliminadas`, deletedCount });
+    const result = await bulkDeletePagosBills(req.pagosUser, req.body?.ids);
+    res.json(result);
   } catch (error) {
     console.error('Error al eliminar facturas en bulk:', error);
-    res.status(500).json({ error: 'Error al eliminar facturas' });
+    const status = error?.statusCode || 500;
+    res.status(status).json({ error: error.message || 'Error al eliminar facturas' });
   }
 });
 

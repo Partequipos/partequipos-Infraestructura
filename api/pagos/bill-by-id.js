@@ -15,9 +15,11 @@ const resolveBillId = (req) => {
   return null;
 };
 
+const RESERVED_BILL_PATHS = new Set(['bulk-delete']);
+
 export default async function handler(req, res) {
   const billId = resolveBillId(req);
-  if (!billId) {
+  if (!billId || RESERVED_BILL_PATHS.has(billId)) {
     return res.status(400).json({ error: 'ID de factura inválido' });
   }
 
